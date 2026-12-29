@@ -1,0 +1,63 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ title }} — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ title }}</h1>
+    <p class="page-desc">Only the lookup prefix and HMAC-SHA256 hash are stored. Plaintext keys are revealed once on creation.</p>
+  </div>
+  <a class="btn" href="{% url 'dashboard:keys' %}">Back to API Keys</a>
+</div>
+
+<div class="card" style="max-width:780px;">
+  <form method="post" class="form-grid">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors }}</div>{% endif %}
+
+    <div class="field">
+      <label for="{{ form.name.id_for_label }}">Key Name</label>
+      {{ form.name }}
+      {{ form.name.errors }}
+    </div>
+
+    <div class="form-row-2">
+      <div class="field">
+        <label for="{{ form.rate_limit_per_minute.id_for_label }}">Rate Limit (requests / minute)</label>
+        {{ form.rate_limit_per_minute }}
+        {{ form.rate_limit_per_minute.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.daily_quota.id_for_label }}">Daily Quota (UTC day)</label>
+        {{ form.daily_quota }}
+        {{ form.daily_quota.errors }}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="{{ form.expires_at.id_for_label }}">Expiration Timestamp (UTC, optional)</label>
+      {{ form.expires_at }}
+      <span class="helptext">Leave blank for a non-expiring key.</span>
+      {{ form.expires_at.errors }}
+    </div>
+
+    <div class="field">
+      <label>Allowed Routes</label>
+      {% if form.allowed_routes.field.queryset %}
+        <div class="checkbox-list">
+          {% for checkbox in form.allowed_routes %}
+            <label>{{ checkbox.tag }} <span class="mono">{{ checkbox.choice_label }}</span></label>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="alert alert-info" style="margin:0;">No routes available yet. Create a route first to assign permissions.</div>
+      {% endif %}
+      {{ form.allowed_routes.errors }}
+    </div>
+
+    <div class="row-actions" style="margin-top:8px;">
+      <button type="submit" class="btn btn-primary">{% if api_key %}Save Changes{% else %}Generate API Key{% endif %}</button>
+      <a class="btn" href="{% url 'dashboard:keys' %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

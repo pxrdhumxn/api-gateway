@@ -1,0 +1,92 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ title }} — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ title }}</h1>
+    <p class="page-desc">Because all users share one public gateway listener, route slugs are globally unique.</p>
+  </div>
+  <a class="btn" href="{% url 'dashboard:routes' %}">Back to Routes</a>
+</div>
+
+<div class="card" style="max-width:780px;">
+  {% if not has_services %}
+    <div class="alert alert-warning">
+      You need at least one upstream service before creating a route. <a href="{% url 'dashboard:service-new' %}">Create a service first.</a>
+    </div>
+  {% endif %}
+
+  <form method="post" class="form-grid">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors }}</div>{% endif %}
+
+    <div class="form-row-2">
+      <div class="field">
+        <label for="{{ form.name.id_for_label }}">Route Name</label>
+        {{ form.name }}
+        {{ form.name.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.slug.id_for_label }}">Public Slug (globally unique)</label>
+        {{ form.slug }}
+        <span class="helptext">Exposed at <code>{{ PUBLIC_GATEWAY_BASE_URL }}/gateway/&lt;slug&gt;/</code></span>
+        {{ form.slug.errors }}
+      </div>
+    </div>
+
+    <div class="form-row-2">
+      <div class="field">
+        <label for="{{ form.service.id_for_label }}">Upstream Service</label>
+        {{ form.service }}
+        {{ form.service.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.upstream_path_prefix.id_for_label }}">Fixed Upstream Path Prefix</label>
+        {{ form.upstream_path_prefix }}
+        <span class="helptext">Optional safe prefix like <code>/api/v1</code>. Traversal rejected.</span>
+        {{ form.upstream_path_prefix.errors }}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="{{ form.description.id_for_label }}">Description</label>
+      {{ form.description }}
+      {{ form.description.errors }}
+    </div>
+
+    <div class="field">
+      <label>Allowed HTTP Methods</label>
+      <div class="checkbox-list">
+        {% for checkbox in form.allowed_methods %}
+          <label>{{ checkbox.tag }} <span class="mono">{{ checkbox.choice_label }}</span></label>
+        {% endfor %}
+      </div>
+      {{ form.allowed_methods.errors }}
+    </div>
+
+    <div class="form-row-2">
+      <div class="field">
+        <div class="field-checkbox" style="margin-bottom:8px;">
+          {{ form.cache_enabled }}
+          <label for="{{ form.cache_enabled.id_for_label }}">Enable conservative GET response caching</label>
+        </div>
+        <div class="field-checkbox">
+          {{ form.is_enabled }}
+          <label for="{{ form.is_enabled.id_for_label }}">Route enabled</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="{{ form.cache_ttl_seconds.id_for_label }}">Cache TTL (seconds)</label>
+        {{ form.cache_ttl_seconds }}
+        <span class="helptext">Bounded between 5 and 300 seconds. Respects upstream <code>max-age</code>.</span>
+        {{ form.cache_ttl_seconds.errors }}
+      </div>
+    </div>
+
+    <div class="row-actions" style="margin-top:8px;">
+      <button type="submit" class="btn btn-primary" {% if not has_services %}disabled{% endif %}>Save Route</button>
+      <a class="btn" href="{% url 'dashboard:routes' %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

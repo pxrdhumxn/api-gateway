@@ -1,0 +1,204 @@
+name: api-gateway
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-api_gateway}
+      POSTGRES_USER: ${POSTGRES_USER:-api_gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev-pg-pass-change-me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "100"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  demo-upstream:
+    build: .
+    restart: unless-stopped
+    command: ["python", "demo_upstream/server.py"]
+    environment:
+      DEMO_UPSTREAM_HOST: "0.0.0.0"
+      DEMO_UPSTREAM_PORT: "8022"
+      DEMO_UPSTREAM_STATE_FILE: "/state/control.json"
+    ports:
+      - "127.0.0.1:8022:8022"
+    volumes:
+      - demostate:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8022/health', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    restart: "no"
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    environment: &app-env
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-localdev-django-secret-key-change-in-production-0123456789}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-localdev-api-key-pepper-change-in-production-9876543210}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,web,gateway}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8020,http://127.0.0.1:8020}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://api_gateway:localdev-pg-pass-change-me@db:5432/api_gateway}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      PUBLIC_GATEWAY_BASE_URL: ${PUBLIC_GATEWAY_BASE_URL:-http://localhost:8021}
+      GATEWAY_INTERNAL_URL: ${GATEWAY_INTERNAL_URL:-http://gateway:8021}
+      ALLOWED_INTERNAL_UPSTREAMS: ${ALLOWED_INTERNAL_UPSTREAMS:-demo-upstream:8022}
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-1048576}
+      MAX_RESPONSE_BODY_BYTES: ${MAX_RESPONSE_BODY_BYTES:-2097152}
+      MAX_CACHEABLE_BODY_BYTES: ${MAX_CACHEABLE_BODY_BYTES:-524288}
+      DEFAULT_CONNECT_TIMEOUT_MS: ${DEFAULT_CONNECT_TIMEOUT_MS:-3000}
+      DEFAULT_READ_TIMEOUT_MS: ${DEFAULT_READ_TIMEOUT_MS:-10000}
+      GATEWAY_POOL_NUM_POOLS: ${GATEWAY_POOL_NUM_POOLS:-32}
+      GATEWAY_POOL_MAXSIZE: ${GATEWAY_POOL_MAXSIZE:-16}
+      GATEWAY_CONFIG_CACHE_TTL_SECONDS: ${GATEWAY_CONFIG_CACHE_TTL_SECONDS:-60}
+      DEFAULT_CACHE_TTL_SECONDS: ${DEFAULT_CACHE_TTL_SECONDS:-30}
+      MAX_CACHE_TTL_SECONDS: ${MAX_CACHE_TTL_SECONDS:-300}
+      USAGE_SYNC_FALLBACK: ${USAGE_SYNC_FALLBACK:-false}
+      USAGE_RETENTION_DAYS: ${USAGE_RETENTION_DAYS:-30}
+      REDIS_SOCKET_TIMEOUT_SECONDS: ${REDIS_SOCKET_TIMEOUT_SECONDS:-1.5}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build: .
+    restart: unless-stopped
+    command:
+      - gunicorn
+      - config.wsgi_management:application
+      - --bind
+      - 0.0.0.0:8020
+      - --workers
+      - "2"
+      - --threads
+      - "4"
+      - --timeout
+      - "45"
+      - --access-logfile
+      - "-"
+    environment:
+      <<: *app-env
+      DJANGO_PROCESS_ROLE: management
+    ports:
+      - "127.0.0.1:8020:8020"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/readyz', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  gateway:
+    build: .
+    restart: unless-stopped
+    command:
+      - gunicorn
+      - config.wsgi_gateway:application
+      - --bind
+      - 0.0.0.0:8021
+      - --workers
+      - "2"
+      - --threads
+      - "8"
+      - --timeout
+      - "45"
+      - --access-logfile
+      - "-"
+    environment:
+      <<: *app-env
+      DJANGO_PROCESS_ROLE: gateway
+    ports:
+      - "127.0.0.1:8021:8021"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      demo-upstream:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8021/readyz', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command:
+      - celery
+      - -A
+      - config
+      - worker
+      - --loglevel=info
+      - --concurrency=2
+      - --prefetch-multiplier=4
+    environment:
+      <<: *app-env
+      DJANGO_PROCESS_ROLE: worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --timeout 5 | grep -q pong"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  beat:
+    build: .
+    restart: unless-stopped
+    command:
+      - celery
+      - -A
+      - config
+      - beat
+      - --loglevel=info
+      - --schedule=/tmp/celerybeat-schedule
+    environment:
+      <<: *app-env
+      DJANGO_PROCESS_ROLE: beat
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  demostate:

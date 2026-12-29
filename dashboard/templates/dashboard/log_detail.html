@@ -1,0 +1,49 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Request Detail — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Request Detail</h1>
+    <p class="page-desc mono">{{ record.request_id }}</p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn btn-sm" data-copy-text="{{ record.request_id }}">Copy Request ID</button>
+    <a class="btn btn-sm" href="{% url 'dashboard:logs' %}">Back to Logs</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Result &amp; Timing Breakdown</h2>
+    {% if record.status_code >= 500 %}<span class="badge badge-red"><span class="badge-dot"></span>HTTP {{ record.status_code }}</span>
+    {% elif record.status_code >= 400 %}<span class="badge badge-amber"><span class="badge-dot"></span>HTTP {{ record.status_code }}</span>
+    {% else %}<span class="badge badge-green"><span class="badge-dot"></span>HTTP {{ record.status_code }}</span>{% endif %}
+  </div>
+
+  <div class="timing-bar" title="Gateway overhead vs Upstream duration">
+    <div class="timing-overhead" style="width:{{ overhead_pct }}%;"></div>
+    <div class="timing-upstream" style="width:{{ upstream_pct }}%;"></div>
+  </div>
+  <div class="chart-legend" style="margin-bottom:16px;">
+    <span><span class="legend-swatch" style="background:#3b82f6;"></span>Gateway overhead: <strong>{{ overhead_ms }} ms</strong> ({{ overhead_pct }}%)</span>
+    <span><span class="legend-swatch" style="background:#10b981;"></span>Upstream call: <strong>{% if record.upstream_duration_ms is not None %}{{ record.upstream_duration_ms|floatformat:2 }} ms{% else %}Not called{% endif %}</strong> ({{ upstream_pct }}%)</span>
+    <span>Total: <strong>{{ record.gateway_duration_ms|floatformat:2 }} ms</strong></span>
+  </div>
+
+  <div class="kv-grid">
+    <div class="kv-item"><div class="kv-label">Timestamp (UTC)</div><div class="kv-val mono">{{ record.timestamp|date:"Y-m-d H:i:s.u" }}</div></div>
+    <div class="kv-item"><div class="kv-label">Method</div><div class="kv-val"><span class="method-pill">{{ record.method }}</span></div></div>
+    <div class="kv-item"><div class="kv-label">Sanitized Path</div><div class="kv-val mono">{{ record.path }}</div></div>
+    <div class="kv-item"><div class="kv-label">Route</div><div class="kv-val mono">/{{ record.route_slug|default:"-" }}</div></div>
+    <div class="kv-item"><div class="kv-label">Upstream Service</div><div class="kv-val">{{ record.service_name|default:"-" }}</div></div>
+    <div class="kv-item"><div class="kv-label">API Key Prefix</div><div class="kv-val mono">{{ record.api_key_prefix|default:"-" }}</div></div>
+    <div class="kv-item"><div class="kv-label">Error Source</div><div class="kv-val">{% if record.is_gateway_error %}Gateway ({{ record.error_category|default:"policy" }}){% elif record.status_code >= 400 %}Upstream service{% else %}None{% endif %}</div></div>
+    <div class="kv-item"><div class="kv-label">Cache Status</div><div class="kv-val">{{ record.cache_status|upper }}</div></div>
+    <div class="kv-item"><div class="kv-label">Response Bytes</div><div class="kv-val mono">{{ record.response_bytes }} bytes</div></div>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  <strong>Privacy &amp; Redaction Policy:</strong> Raw API keys, query string values, cookies, request bodies, and response bodies are never persisted in usage records.
+</div>
+{% endblock %}

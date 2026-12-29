@@ -1,0 +1,139 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Playground — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Request Playground</h1>
+    <p class="page-desc">Test your configured routes through the real gateway listener. Full API keys stay strictly in browser memory and are never saved.</p>
+  </div>
+</div>
+
+{% if not routes %}
+  <div class="card">
+    <div class="empty-state">
+      <h3>No enabled routes available</h3>
+      <p>Create and enable a route before using the playground.</p>
+      <a class="btn btn-primary" href="{% url 'dashboard:route-new' %}">Create Route</a>
+    </div>
+  </div>
+{% else %}
+<div id="playgroundApp" data-routes="{{ routes_meta_json }}" class="two-col" style="align-items:start;">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Request Builder</h2>
+      <span class="badge badge-blue">Route-Scoped Only</span>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="pgRoute">Configured Route</label>
+        <select id="pgRoute">
+          {% for r in routes %}
+            <option value="{{ r.id }}">/{{ r.slug }} — {{ r.service.name }}{% if r.cache_enabled %} (cached){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row-2">
+        <div class="field">
+          <label for="pgMethod">HTTP Method</label>
+          <select id="pgMethod"></select>
+        </div>
+        <div class="field">
+          <label for="pgPath">Remaining Path (optional)</label>
+          <input id="pgPath" type="text" placeholder="e.g. api/echo or items/42">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="pgQuery">Query String (optional)</label>
+        <input id="pgQuery" type="text" placeholder="e.g. foo=bar&ms=500">
+      </div>
+
+      <div class="field">
+        <label for="pgApiKey">API Key (memory only — never persisted)</label>
+        <div style="display:flex;gap:8px;">
+          <input id="pgApiKey" type="password" placeholder="Paste agw_... key for this session" autocomplete="off" spellcheck="false">
+          <button type="button" id="pgClearKey" class="btn btn-sm">Clear</button>
+        </div>
+        <span class="helptext">Leave blank to test 401 rejection. Your active key prefixes:
+          {% for k in keys %}<code class="mono">{{ k.key_prefix }}</code>{% if not forloop.last %}, {% endif %}{% empty %}none yet{% endfor %}.
+        </span>
+      </div>
+
+      <div class="field">
+        <label for="pgHeaders">Extra Request Headers (JSON object, optional)</label>
+        <textarea id="pgHeaders" class="mono" rows="2" placeholder='{"Accept": "application/json"}'></textarea>
+      </div>
+
+      <div class="field">
+        <label for="pgBody">Request Body (for POST/PUT/PATCH)</label>
+        <textarea id="pgBody" class="mono" rows="4" placeholder='{"hello": "world"}'></textarea>
+      </div>
+
+      <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;">
+        <div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;">Public Target URL</div>
+        <div id="pgUrlPreview" class="mono" style="color:#93c5fd;word-break:break-all;"></div>
+      </div>
+
+      <div id="pgError" class="alert alert-error" style="display:none;margin:0;"></div>
+
+      <button type="button" id="pgSend" class="btn btn-primary" style="width:100%;padding:10px;">Send Request</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Response</h2>
+        <div class="row-actions">
+          <span id="pgStatus" class="badge badge-neutral">Idle</span>
+          <span id="pgDuration" class="mono" style="color:var(--text-muted);font-size:12px;">-</span>
+          <span id="pgCache" class="badge badge-neutral">Cache: -</span>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div class="kv-label" style="margin-bottom:6px;">Response Headers</div>
+        <pre id="pgRespHeaders" class="code-block" style="max-height:170px;">No request sent yet.</pre>
+      </div>
+      <div>
+        <div class="kv-label" style="margin-bottom:6px;">Response Body (safely escaped)</div>
+        <pre id="pgRespBody" class="code-block" style="max-height:280px;">Click "Send Request" to execute against the real gateway listener.</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Request Examples</h2>
+        <span class="card-subtitle">Uses placeholder key for safety</span>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span class="kv-label">cURL</span>
+          <button type="button" class="btn btn-sm" data-copy-target="#pgCurl">Copy</button>
+        </div>
+        <pre id="pgCurl" class="code-block"></pre>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span class="kv-label">PowerShell</span>
+          <button type="button" class="btn btn-sm" data-copy-target="#pgPowerShell">Copy</button>
+        </div>
+        <pre id="pgPowerShell" class="code-block"></pre>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span class="kv-label">Python (requests)</span>
+          <button type="button" class="btn btn-sm" data-copy-target="#pgPython">Copy</button>
+        </div>
+        <pre id="pgPython" class="code-block"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

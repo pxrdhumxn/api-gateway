@@ -1,0 +1,124 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Request Logs — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Request Logs</h1>
+    <p class="page-desc">Sanitized gateway telemetry — raw keys, query values, cookies, and bodies are never recorded.</p>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" class="filter-bar">
+    <div class="field">
+      <label for="f-window">Window</label>
+      <select id="f-window" name="window">
+        {% for w in windows %}<option value="{{ w }}" {% if filters.window == w %}selected{% endif %}>{{ w }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-route">Route</label>
+      <select id="f-route" name="route">
+        <option value="">All routes</option>
+        {% for slug in routes %}<option value="{{ slug }}" {% if filters.route == slug %}selected{% endif %}>/{{ slug }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-key">API Key</label>
+      <select id="f-key" name="api_key">
+        <option value="">All keys</option>
+        {% for k in keys %}<option value="{{ k.key_prefix }}" {% if filters.api_key == k.key_prefix %}selected{% endif %}>{{ k.name }} ({{ k.key_prefix }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-method">Method</label>
+      <select id="f-method" name="method">
+        <option value="">All</option>
+        {% for m in methods %}<option value="{{ m }}" {% if filters.method == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-status">Status</label>
+      <select id="f-status" name="status_class">
+        <option value="">All</option>
+        <option value="2xx" {% if filters.status_class == '2xx' %}selected{% endif %}>2xx Success</option>
+        <option value="3xx" {% if filters.status_class == '3xx' %}selected{% endif %}>3xx Redirect</option>
+        <option value="4xx" {% if filters.status_class == '4xx' %}selected{% endif %}>4xx Client</option>
+        <option value="5xx" {% if filters.status_class == '5xx' %}selected{% endif %}>5xx Server</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-cache">Cache</label>
+      <select id="f-cache" name="cache_status">
+        <option value="">All</option>
+        <option value="hit" {% if filters.cache_status == 'hit' %}selected{% endif %}>HIT</option>
+        <option value="miss" {% if filters.cache_status == 'miss' %}selected{% endif %}>MISS</option>
+        <option value="bypass" {% if filters.cache_status == 'bypass' %}selected{% endif %}>BYPASS</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-search">Search Path / Error</label>
+      <input id="f-search" type="text" name="search" value="{{ filters.search }}" placeholder="/gateway/...">
+    </div>
+    <div class="row-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      <a class="btn btn-sm" href="{% url 'dashboard:logs' %}">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card card-flush">
+  {% if page_obj.object_list %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Time (UTC)</th><th>Method</th><th>Sanitized Path</th><th>Key Prefix</th><th>Status</th><th>Category</th><th>Cache</th><th>GW / Up (ms)</th><th>Bytes</th></tr>
+        </thead>
+        <tbody>
+          {% for log in page_obj %}
+            <tr>
+              <td class="mono" style="white-space:nowrap;">{{ log.timestamp|date:"Y-m-d H:i:s" }}</td>
+              <td><span class="method-pill">{{ log.method }}</span></td>
+              <td><a class="mono" href="{% url 'dashboard:log-detail' log.request_id %}">{{ log.path }}</a></td>
+              <td class="mono" style="color:var(--text-dim);">{{ log.api_key_prefix|default:"-" }}</td>
+              <td>
+                {% if log.status_code >= 500 %}<span class="badge badge-red"><span class="badge-dot"></span>{{ log.status_code }}</span>
+                {% elif log.status_code >= 400 %}<span class="badge badge-amber"><span class="badge-dot"></span>{{ log.status_code }}</span>
+                {% else %}<span class="badge badge-green"><span class="badge-dot"></span>{{ log.status_code }}</span>{% endif %}
+              </td>
+              <td>
+                {% if log.is_gateway_error %}
+                  <span class="badge badge-amber">{{ log.error_category|default:"gateway_error" }}</span>
+                {% elif log.status_code >= 400 %}
+                  <span class="badge badge-neutral">upstream</span>
+                {% else %}
+                  <span style="color:var(--text-dim);">-</span>
+                {% endif %}
+              </td>
+              <td><span class="badge {% if log.cache_status == 'hit' %}badge-blue{% else %}badge-neutral{% endif %}">{{ log.cache_status|upper }}</span></td>
+              <td class="mono">{{ log.gateway_duration_ms|floatformat:1 }} / {% if log.upstream_duration_ms is not None %}{{ log.upstream_duration_ms|floatformat:1 }}{% else %}-{% endif %}</td>
+              <td class="mono">{{ log.response_bytes }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <div>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} total records)</div>
+      <div class="row-actions">
+        {% if page_obj.has_previous %}
+          <a class="btn btn-sm" href="?page={{ page_obj.previous_page_number }}&window={{ filters.window }}&route={{ filters.route }}&api_key={{ filters.api_key }}&method={{ filters.method }}&status_class={{ filters.status_class }}&cache_status={{ filters.cache_status }}&search={{ filters.search }}">Previous</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <a class="btn btn-sm" href="?page={{ page_obj.next_page_number }}&window={{ filters.window }}&route={{ filters.route }}&api_key={{ filters.api_key }}&method={{ filters.method }}&status_class={{ filters.status_class }}&cache_status={{ filters.cache_status }}&search={{ filters.search }}">Next</a>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No data</h3>
+      <p>No request logs match your current filters.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

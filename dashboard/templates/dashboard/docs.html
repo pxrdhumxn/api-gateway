@@ -1,0 +1,93 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Docs &amp; Settings — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Docs &amp; Settings</h1>
+    <p class="page-desc">Platform architecture summary, gateway request pipeline, Management API links, and current runtime limits.</p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-primary" href="/api/v1/docs/" target="_blank" rel="noopener">OpenAPI / Swagger UI</a>
+    <a class="btn" href="/api/v1/schema/" target="_blank" rel="noopener">Download OpenAPI JSON</a>
+  </div>
+</div>
+
+<div class="two-col">
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom:10px;">Management vs Public Gateway</h2>
+    <p style="color:var(--text-muted);margin-top:0;">Two separate WSGI processes share the Django domain layer but expose completely different URL configurations:</p>
+    <div class="kv-grid" style="grid-template-columns:1fr;">
+      <div class="kv-item">
+        <div class="kv-label">Management Listener (port 8020)</div>
+        <div class="kv-val mono">http://localhost:8020/api/v1/</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Dashboard, owner-scoped Management API, OpenAPI docs, and Django Admin. Protected by session authentication + CSRF.</div>
+      </div>
+      <div class="kv-item">
+        <div class="kv-label">Public Gateway Listener (port 8021)</div>
+        <div class="kv-val mono">{{ settings_summary.public_gateway_base_url }}/gateway/&lt;route-slug&gt;/&lt;path&gt;</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Accepts <code>X-API-Key</code> header only. Management endpoints, dashboard, and admin are NOT mounted on port 8021.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom:10px;">Gateway Request Flow</h2>
+    <ol style="margin:0;padding-left:20px;color:var(--text-muted);line-height:1.85;">
+      <li>Generate server-side UUIDv4 <code class="mono">X-Request-ID</code>.</li>
+      <li>Resolve route by globally unique slug (<code class="mono">404</code> if missing/disabled).</li>
+      <li>Authenticate <code class="mono">X-API-Key</code> via HMAC-SHA256 + constant-time compare (<code class="mono">401</code>).</li>
+      <li>Check route ownership/assignment (<code class="mono">403</code>) and HTTP method (<code class="mono">405</code>).</li>
+      <li>Validate path safety (<code class="mono">400</code>) and bounded request body (<code class="mono">413</code>).</li>
+      <li>Atomic Redis Lua per-minute &amp; UTC daily quota check (<code class="mono">429</code> / fail-closed <code class="mono">503</code>).</li>
+      <li>Optional conservative GET cache lookup (<code class="mono">X-Cache: HIT</code>).</li>
+      <li>SSRF-checked, DNS-pinned upstream call with bounded response reading (<code class="mono">502/504</code>).</li>
+      <li>Strip unsafe headers, preserve repeated headers, write eligible cache entry.</li>
+      <li>Dispatch redacted usage record to Celery (deduplicated by <code class="mono">request_id</code>).</li>
+    </ol>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:12px;">Active Runtime Limits &amp; Configuration</h2>
+  <div class="kv-grid">
+    <div class="kv-item"><div class="kv-label">Max Request Body</div><div class="kv-val mono">{{ settings_summary.max_request_body_kb }} KiB</div></div>
+    <div class="kv-item"><div class="kv-label">Max Response Body</div><div class="kv-val mono">{{ settings_summary.max_response_body_kb }} KiB</div></div>
+    <div class="kv-item"><div class="kv-label">Max Cacheable Body</div><div class="kv-val mono">{{ settings_summary.max_cacheable_body_kb }} KiB</div></div>
+    <div class="kv-item"><div class="kv-label">Max Cache TTL</div><div class="kv-val mono">{{ settings_summary.max_cache_ttl }} seconds</div></div>
+    <div class="kv-item"><div class="kv-label">Config Cache TTL</div><div class="kv-val mono">{{ settings_summary.config_cache_ttl }} seconds (+ signal invalidation)</div></div>
+    <div class="kv-item"><div class="kv-label">Connection Pool</div><div class="kv-val mono">{{ settings_summary.pool_num_pools }} pools × {{ settings_summary.pool_maxsize }} conns/worker</div></div>
+    <div class="kv-item"><div class="kv-label">Usage Retention</div><div class="kv-val mono">{{ settings_summary.usage_retention_days }} days</div></div>
+    <div class="kv-item">
+      <div class="kv-label">Allowed Dev Upstreams</div>
+      <div class="kv-val mono">{% if settings_summary.allowed_internal_upstreams %}{{ settings_summary.allowed_internal_upstreams|join:", " }}{% else %}None (strict public-only){% endif %}</div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:10px;">Gateway Response Headers</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Header</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">X-Request-ID</td><td>Server-generated UUIDv4 linking the HTTP response to its UsageRecord.</td></tr>
+        <tr><td class="mono">X-Cache</td><td><code>HIT</code>, <code>MISS</code>, or <code>BYPASS</code> indicating conservative GET cache behavior.</td></tr>
+        <tr><td class="mono">X-RateLimit-Limit / Remaining / Reset</td><td>Per-minute sliding bucket allowance and UTC reset epoch.</td></tr>
+        <tr><td class="mono">X-Quota-Limit / Remaining / Reset</td><td>Daily UTC quota allowance and UTC midnight reset epoch.</td></tr>
+        <tr><td class="mono">Retry-After</td><td>Seconds to wait before retrying after a <code>429</code> response.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:10px;">Known Limitations (Portfolio Scope)</h2>
+  <ul style="margin:0;padding-left:20px;color:var(--text-muted);line-height:1.8;">
+    <li>No WebSockets, SSE, or streaming request/response bodies (bodies are strictly bounded in memory).</li>
+    <li>Rate limits and quotas live in Redis (AOF enabled); an unrecoverable Redis wipe resets active counters.</li>
+    <li>Usage records are dispatched asynchronously via Celery; broker outages drop telemetry events unless <code>USAGE_SYNC_FALLBACK=true</code>.</li>
+    <li>Response caching is conservative and TTL-bounded (not a full RFC 9111 conditional/stale-while-revalidate HTTP cache).</li>
+    <li>Throughput depends on Gunicorn worker/thread counts and bounded urllib3 connection pools — run load tests before claiming capacity numbers.</li>
+  </ul>
+</div>
+{% endblock %}

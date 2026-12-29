@@ -1,0 +1,65 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Upstream Services — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Upstream Services</h1>
+    <p class="page-desc">Registered backend destinations protected by SSRF validation and DNS-pinned connections.</p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-primary" href="{% url 'dashboard:service-new' %}">New Service</a>
+  </div>
+</div>
+
+<div class="card card-flush">
+  {% if services %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Base URL</th><th>Status</th><th>Timeouts (ms)</th><th>Routes</th><th>Config</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for svc in services %}
+            <tr>
+              <td>
+                <div style="font-weight:600;color:#f1f5f9;">{{ svc.name }}</div>
+                {% if svc.description %}<div style="font-size:12px;color:var(--text-dim);">{{ svc.description|truncatechars:70 }}</div>{% endif %}
+              </td>
+              <td class="mono">{{ svc.base_url }}</td>
+              <td>
+                {% if svc.is_enabled %}
+                  <span class="badge badge-green"><span class="badge-dot"></span>Enabled</span>
+                {% else %}
+                  <span class="badge badge-neutral"><span class="badge-dot"></span>Disabled</span>
+                {% endif %}
+              </td>
+              <td class="mono">{{ svc.connect_timeout_ms }} / {{ svc.read_timeout_ms }}</td>
+              <td>{{ svc.routes.count }}</td>
+              <td class="mono">v{{ svc.config_version }}</td>
+              <td>
+                <div class="row-actions">
+                  <a class="btn btn-sm" href="{% url 'dashboard:service-edit' svc.pk %}">Edit</a>
+                  <form method="post" action="{% url 'dashboard:service-toggle' svc.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm">{% if svc.is_enabled %}Disable{% else %}Enable{% endif %}</button>
+                  </form>
+                  <form method="post" action="{% url 'dashboard:service-delete' svc.pk %}" onsubmit="return confirm('Delete service {{ svc.name|escapejs }} and all its routes?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No upstream services yet</h3>
+      <p>Register an HTTP or HTTPS backend service before creating public gateway routes.</p>
+      <a class="btn btn-primary" href="{% url 'dashboard:service-new' %}">Create Upstream Service</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

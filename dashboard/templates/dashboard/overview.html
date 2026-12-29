@@ -1,0 +1,182 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Overview — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Overview</h1>
+    <p class="page-desc">Real database-backed traffic analytics for gateway listener <code class="mono">{{ PUBLIC_GATEWAY_BASE_URL }}</code>.</p>
+  </div>
+  <div class="header-actions">
+    <div class="segmented" role="group" aria-label="Reporting window">
+      {% for w in windows %}
+        <a href="?window={{ w }}" class="{% if window == w %}active{% endif %}">{{ w }}</a>
+      {% endfor %}
+    </div>
+    <a class="btn btn-primary" href="{% url 'dashboard:key-new' %}">New API Key</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Recorded Requests ({{ window }})</div>
+    {% if summary.has_data %}
+      <div class="kpi-value">{{ summary.total_requests }}</div>
+      <div class="kpi-meta">{{ summary.success_count }} ok (&lt;400) · {{ summary.error_count }} errors (&ge;400)</div>
+    {% else %}
+      <div class="kpi-value empty">No data</div>
+      <div class="kpi-meta">{{ counts.services }} services · {{ counts.routes }} routes · {{ counts.active_keys }} active keys</div>
+    {% endif %}
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Success / Error Rate</div>
+    {% if summary.has_data %}
+      <div class="kpi-value">{{ summary.success_rate }}%</div>
+      <div class="kpi-meta">Error rate: {{ summary.error_rate }}% (status &ge; 400)</div>
+    {% else %}
+      <div class="kpi-value empty">No data</div>
+      <div class="kpi-meta">Calculated from recorded requests</div>
+    {% endif %}
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Gateway vs Upstream Errors</div>
+    {% if summary.has_data %}
+      <div class="kpi-value">{{ summary.gateway_error_count }} / {{ summary.upstream_error_count }}</div>
+      <div class="kpi-meta">429 rate-limited: {{ summary.rate_limited_count }}</div>
+    {% else %}
+      <div class="kpi-value empty">No data</div>
+      <div class="kpi-meta">Separates policy rejections from upstream 4xx/5xx</div>
+    {% endif %}
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Avg / p95 Duration</div>
+    {% if summary.has_data %}
+      <div class="kpi-value">{{ summary.avg_gateway_ms }} ms</div>
+      <div class="kpi-meta">p95: {{ summary.p95_gateway_ms }} ms · Upstream avg: {% if summary.avg_upstream_ms is not None %}{{ summary.avg_upstream_ms }} ms{% else %}-{% endif %}</div>
+    {% else %}
+      <div class="kpi-value empty">No data</div>
+      <div class="kpi-meta">Window: {{ window }}</div>
+    {% endif %}
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">Cache Hit Rate</div>
+    {% if summary.cache_hit_rate is not None %}
+      <div class="kpi-value">{{ summary.cache_hit_rate }}%</div>
+      <div class="kpi-meta">{{ summary.cache_hits }} hits · {{ summary.cache_misses }} misses · {{ summary.cache_bypasses }} bypass</div>
+    {% else %}
+      <div class="kpi-value empty">No data</div>
+      <div class="kpi-meta">Eligible GET hits / (hits + misses)</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Request Traffic ({{ window }})</h2>
+      <div class="card-subtitle">Grouped directly from PostgreSQL usage records.</div>
+    </div>
+    <div class="chart-legend">
+      <span><span class="legend-swatch" style="background:#3b82f6;"></span>Successful (&lt;400)</span>
+      <span><span class="legend-swatch" style="background:#ef4444;"></span>Errors (&ge;400)</span>
+    </div>
+  </div>
+  <div id="trafficChart" class="chart-box" data-summary="{{ summary_json }}"></div>
+</div>
+
+<div class="two-col">
+  <div class="card card-flush">
+    <div class="card-header">
+      <h2 class="card-title">Requests by Route</h2>
+      <a class="btn btn-sm btn-link" href="{% url 'dashboard:routes' %}">Manage routes</a>
+    </div>
+    {% if summary.by_route %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Route</th><th>Requests</th><th>Errors</th><th>Avg Latency</th></tr></thead>
+          <tbody>
+            {% for row in summary.by_route %}
+              <tr>
+                <td><a class="mono" href="{% url 'dashboard:logs' %}?route={{ row.route_slug }}&window={{ window }}">/{{ row.route_slug }}</a></td>
+                <td>{{ row.count }}</td>
+                <td>{% if row.errors %}<span class="badge badge-red"><span class="badge-dot"></span>{{ row.errors }}</span>{% else %}0{% endif %}</td>
+                <td class="mono">{% if row.avg_ms is not None %}{{ row.avg_ms }} ms{% else %}-{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state"><h3>No data</h3><p>No route traffic recorded in this window.</p></div>
+    {% endif %}
+  </div>
+
+  <div class="card card-flush">
+    <div class="card-header">
+      <h2 class="card-title">Requests by API Key</h2>
+      <a class="btn btn-sm btn-link" href="{% url 'dashboard:keys' %}">Manage keys</a>
+    </div>
+    {% if summary.by_key %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>API Key</th><th>Requests</th><th>Errors</th><th>429 Limited</th></tr></thead>
+          <tbody>
+            {% for row in summary.by_key %}
+              <tr>
+                <td>
+                  <div>{{ row.key_name|default:"Deleted key" }}</div>
+                  <div class="mono" style="color:var(--text-dim);font-size:11.5px;">{{ row.api_key_prefix }}</div>
+                </td>
+                <td>{{ row.count }}</td>
+                <td>{{ row.errors }}</td>
+                <td>{% if row.rate_limited %}<span class="badge badge-amber"><span class="badge-dot"></span>{{ row.rate_limited }}</span>{% else %}0{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state"><h3>No data</h3><p>No authenticated API key traffic recorded yet.</p></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card card-flush">
+  <div class="card-header">
+    <h2 class="card-title">Recent Requests</h2>
+    <a class="btn btn-sm btn-link" href="{% url 'dashboard:logs' %}">View all logs</a>
+  </div>
+  {% if recent_logs %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time (UTC)</th><th>Method</th><th>Path</th><th>Status</th><th>Source</th><th>Cache</th><th>Duration</th></tr></thead>
+        <tbody>
+          {% for log in recent_logs %}
+            <tr>
+              <td class="mono" style="white-space:nowrap;">{{ log.timestamp|date:"Y-m-d H:i:s" }}</td>
+              <td><span class="method-pill">{{ log.method }}</span></td>
+              <td><a class="mono" href="{% url 'dashboard:log-detail' log.request_id %}">{{ log.path }}</a></td>
+              <td>
+                {% if log.status_code >= 500 %}<span class="badge badge-red"><span class="badge-dot"></span>{{ log.status_code }}</span>
+                {% elif log.status_code >= 400 %}<span class="badge badge-amber"><span class="badge-dot"></span>{{ log.status_code }}</span>
+                {% else %}<span class="badge badge-green"><span class="badge-dot"></span>{{ log.status_code }}</span>{% endif %}
+              </td>
+              <td>{% if log.is_gateway_error %}<span class="badge badge-amber">Gateway</span>{% else %}<span class="badge badge-neutral">Upstream</span>{% endif %}</td>
+              <td><span class="badge {% if log.cache_status == 'hit' %}badge-blue{% else %}badge-neutral{% endif %}">{{ log.cache_status|upper }}</span></td>
+              <td class="mono">{{ log.gateway_duration_ms|floatformat:1 }} ms</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No requests recorded yet</h3>
+      <p>Use the <a href="{% url 'dashboard:playground' %}">Playground</a> or send an HTTP request with <code>X-API-Key</code> to port 8021.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

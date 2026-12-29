@@ -1,0 +1,79 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Routes — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Gateway Routes</h1>
+    <p class="page-desc">Globally unique public slugs exposed on <code class="mono">{{ PUBLIC_GATEWAY_BASE_URL }}/gateway/&lt;slug&gt;/</code>.</p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-primary" href="{% url 'dashboard:route-new' %}">New Route</a>
+  </div>
+</div>
+
+<div class="card card-flush">
+  {% if routes %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Slug &amp; Public URL</th><th>Upstream</th><th>Methods</th><th>Caching</th><th>Status</th><th>Config</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for route in routes %}
+            <tr>
+              <td>
+                <div class="mono" style="font-weight:700;color:#93c5fd;">/{{ route.slug }}</div>
+                <div class="mono" style="font-size:11.5px;color:var(--text-dim);">{{ route.public_url }}</div>
+              </td>
+              <td>
+                <div>{{ route.service.name }}</div>
+                <div class="mono" style="font-size:11.5px;color:var(--text-dim);">{{ route.upstream_path_prefix|default:"/" }}</div>
+              </td>
+              <td>
+                {% for m in route.allowed_methods %}<span class="method-pill">{{ m }}</span>{% endfor %}
+              </td>
+              <td>
+                {% if route.cache_enabled %}
+                  <span class="badge badge-blue"><span class="badge-dot"></span>{{ route.cache_ttl_seconds }}s GET</span>
+                {% else %}
+                  <span class="badge badge-neutral">Off</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if route.is_enabled and route.service.is_enabled %}
+                  <span class="badge badge-green"><span class="badge-dot"></span>Enabled</span>
+                {% elif not route.service.is_enabled %}
+                  <span class="badge badge-amber"><span class="badge-dot"></span>Parent Off</span>
+                {% else %}
+                  <span class="badge badge-neutral"><span class="badge-dot"></span>Disabled</span>
+                {% endif %}
+              </td>
+              <td class="mono">v{{ route.config_version }}</td>
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-sm" data-copy-text="{{ route.public_url }}">Copy URL</button>
+                  <a class="btn btn-sm" href="{% url 'dashboard:route-edit' route.pk %}">Edit</a>
+                  <form method="post" action="{% url 'dashboard:route-toggle' route.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm">{% if route.is_enabled %}Disable{% else %}Enable{% endif %}</button>
+                  </form>
+                  <form method="post" action="{% url 'dashboard:route-delete' route.pk %}" onsubmit="return confirm('Delete route /{{ route.slug|escapejs }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No gateway routes yet</h3>
+      <p>Map a unique public slug to one of your upstream services.</p>
+      <a class="btn btn-primary" href="{% url 'dashboard:route-new' %}">Create Gateway Route</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
